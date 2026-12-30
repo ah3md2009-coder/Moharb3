@@ -112,10 +112,25 @@ function configured(){return !firebaseConfig.apiKey.startsWith("ضع_")&&!fireba
 if(configured()&&window.firebase){try{firebase.initializeApp(firebaseConfig);auth=firebase.auth();db=firebase.firestore();appReady=true;auth.onAuthStateChanged(async u=>{
  currentUser=u; isAdmin=!!u&&u.uid===ADMIN_UID;
  if(u&&!isAdmin){await auth.signOut();currentUser=null;isAdmin=false;toast('هذا الحساب غير مصرح له بلوحة الإدارة.');}
- adminUI(isAdmin); render();
-});listenPosts();}catch(e){console.error(e)}}
+ adminUI(isAdmin); render(); listenPosts();
+});}catch(e){console.error(e);toast('تعذّر تشغيل Firebase: '+e.message)}}
 function adminUI(on){$('adminOpen').textContent=on?'♛ لوحة الإدارة':'♛ الإدارة';if(!on)modal('adminDashboard',false)}
-function listenPosts(){if(!db)return;unsubscribe=db.collection('posts').orderBy('createdAt','desc').onSnapshot(s=>{posts=s.docs.map(d=>({id:d.id,...d.data()}));render();if(isAdmin)refreshAdminStats();},e=>{console.error(e);toast('تعذّر تحميل المنشورات؛ راجعي قواعد Firestore.')})}
+function listenPosts(){
+ if(!db)return;
+ if(unsubscribe){unsubscribe();unsubscribe=null}
+ // المدير يقرأ كل المنشورات، والزائر يطلب المنشورات المنشورة فقط
+ let query=db.collection('posts');
+ query=isAdmin?query.orderBy('createdAt','desc'):query.where('published','==',true).orderBy('createdAt','desc');
+ unsubscribe=query.onSnapshot(s=>{
+  posts=s.docs.map(d=>({id:d.id,...d.data()}));
+  render();
+  if(isAdmin)refreshAdminStats();
+ },e=>{
+  console.error('Firestore posts listener:',e);
+  posts=[];render();
+  toast('تعذّر تحميل المنشورات: '+(e.code||e.message));
+ });
+}
 function dateText(v){try{return v?.toDate?v.toDate().toLocaleString('ar-EG',{dateStyle:'medium',timeStyle:'short'}):'حديثًا'}catch{return'حديثًا'}}
 function render(){const feed=$('feed');const visiblePosts=posts.filter(p=>p.published!==false);$('postCount').textContent=visiblePosts.length+' منشور';if($('adminPostCount'))$('adminPostCount').textContent=posts.length;if($('manageList'))renderManageList();if(!visiblePosts.length){feed.innerHTML='<div class="empty"><b>أحدث المنشورات!</b>لا توجد منشورات حتى الآن.</div>';return}
  feed.innerHTML=visiblePosts.map(p=>{let media='';const imgs=Array.isArray(p.imageUrls)?p.imageUrls:(p.mediaUrl&&(!p.mediaType||p.mediaType.startsWith('image'))?[p.mediaUrl]:[]);media+=imgs.map(u=>`<img class="post-media" loading="lazy" src="${esc(u)}" alt="صورة المنشور">`).join('');if(p.videoUrl)media+=`<video class="post-media" controls playsinline src="${esc(p.videoUrl)}"></video>`;else if(p.mediaUrl&&p.mediaType?.startsWith('video'))media+=`<video class="post-media" controls playsinline src="${esc(p.mediaUrl)}"></video>`;if(p.audioUrl)media+=`<audio class="post-media" controls src="${esc(p.audioUrl)}"></audio>`;else if(p.mediaUrl&&p.mediaType?.startsWith('audio'))media+=`<audio class="post-media" controls src="${esc(p.mediaUrl)}"></audio>`;
